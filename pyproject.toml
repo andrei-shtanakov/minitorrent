@@ -1,0 +1,42 @@
+[project]
+name = "minitorrent"
+version = "0.1.0"
+description = "Minimalist CLI torrent client"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "libtorrent>=2.0",
+    "click>=8.0",
+    "rich>=13.0",
+    "tomli>=2.0;python_version<'3.11'",
+    "tomli-w>=1.0",
+]
+
+[project.scripts]
+mt = "minitorrent.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+
+[dependency-groups]
+dev = [
+    "anyio>=4.12.1",
+    "pyrefly>=0.49.0",
+    "pytest>=9.0.2",
+    "pytest-anyio>=0.0.0",
+    "ruff>=0.14.14",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pyrefly]
+project-includes = [
+    "**/*.py*",
+    "**/*.ipynb",
+]
+project-excludes = ["minitorrent/client.py"]
