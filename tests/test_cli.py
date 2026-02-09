@@ -7,7 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from minitorrent.cli import main
-from minitorrent.client import TorrentStatus
+from minitorrent.client import FileInfo, TorrentStatus
 from minitorrent.config import Config
 
 
@@ -342,3 +342,101 @@ class TestConfigCommand:
 
         assert result.exit_code == 0
         assert "Config updated" in result.output
+
+
+class TestFilesCommand:
+    """Tests for 'mt files' command."""
+
+    def test_files_found(
+        self,
+        cli_runner: CliRunner,
+        mock_client: MagicMock,
+        mock_ensure_config: MagicMock,
+        mock_daemon_not_running: MagicMock,
+    ) -> None:
+        """Files command shows table with files."""
+        mock_client.list_files.return_value = [
+            FileInfo(index=0, path="video/movie.mkv", size=700 * 1024 * 1024, priority=4),
+            FileInfo(index=1, path="readme.txt", size=1024, priority=0),
+        ]
+
+        result = cli_runner.invoke(main, ["files", "1"])
+
+        assert result.exit_code == 0
+        assert "movie.mkv" in result.output
+        assert "readme.txt" in result.output
+
+    def test_files_not_found(
+        self,
+        cli_runner: CliRunner,
+        mock_client: MagicMock,
+        mock_ensure_config: MagicMock,
+        mock_daemon_not_running: MagicMock,
+    ) -> None:
+        """Files command shows error for missing torrent."""
+        mock_client.list_files.return_value = None
+
+        result = cli_runner.invoke(main, ["files", "999"])
+
+        assert result.exit_code == 1
+        assert "not found" in result.output
+
+
+class TestSelectCommand:
+    """Tests for 'mt select' command."""
+
+    def test_select_command(
+        self,
+        cli_runner: CliRunner,
+        mock_client: MagicMock,
+        mock_ensure_config: MagicMock,
+        mock_daemon_not_running: MagicMock,
+    ) -> None:
+        """Select command calls run_file_selector."""
+        mock_client.status.return_value = MagicMock(name="Test", state="downloading")
+
+        with patch("minitorrent.tui.run_file_selector") as mock_selector:
+            result = cli_runner.invoke(main, ["select", "1"])
+
+        # Should not fail — selector is called
+        assert result.exit_code == 0
+        mock_selector.assert_called_once()
+
+
+class TestAddWithSelect:
+    """Tests for 'mt add --select' flag."""
+
+    def test_add_with_select(
+        self,
+        cli_runner: CliRunner,
+        mock_client: MagicMock,
+        mock_ensure_config: MagicMock,
+        mock_daemon_not_running: MagicMock,
+    ) -> None:
+        """Add with --select calls run_file_selector."""
+        mock_client.add.return_value = 1
+        mock_client.status.return_value = MagicMock(name="Test", state="downloading")
+
+        with patch("minitorrent.tui.run_file_selector") as mock_selector:
+            result = cli_runner.invoke(main, ["add", "--select", "magnet:?xt=urn:btih:abc"])
+
+        assert result.exit_code == 0
+        mock_selector.assert_called_once()
+
+
+class TestTuiCommand:
+    """Tests for 'mt tui' command."""
+
+    def test_tui_command(
+        self,
+        cli_runner: CliRunner,
+        mock_client: MagicMock,
+        mock_ensure_config: MagicMock,
+        mock_daemon_not_running: MagicMock,
+    ) -> None:
+        """Tui command calls run_dashboard."""
+        with patch("minitorrent.tui.run_dashboard") as mock_dashboard:
+            result = cli_runner.invoke(main, ["tui"])
+
+        assert result.exit_code == 0
+        mock_dashboard.assert_called_once()

@@ -53,6 +53,25 @@ def mock_libtorrent():
         mock_status.total_wanted_done = 512 * 1024
         mock_handle.status.return_value = mock_status
 
+        # Mock torrent_file / file storage for file operations
+        mock_file_storage = MagicMock()
+        mock_file_storage.num_files.return_value = 3
+        mock_file_storage.file_path.side_effect = lambda i: [
+            "video/movie.mkv",
+            "video/sample.mkv",
+            "readme.txt",
+        ][i]
+        mock_file_storage.file_size.side_effect = lambda i: [
+            1024 * 1024 * 700,
+            1024 * 1024 * 50,
+            1024,
+        ][i]
+
+        mock_torrent_info = MagicMock()
+        mock_torrent_info.files.return_value = mock_file_storage
+        mock_handle.torrent_file.return_value = mock_torrent_info
+        mock_handle.file_priorities.return_value = [4, 4, 4]
+
         # Mock parse_magnet_uri
         mock_params = MagicMock()
         mock_lt.parse_magnet_uri.return_value = mock_params

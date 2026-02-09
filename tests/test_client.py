@@ -132,6 +132,94 @@ class TestClient:
         assert len(statuses) == 2
 
 
+class TestFileOperations:
+    """Tests for file listing and priority operations."""
+
+    def test_list_files_returns_file_info(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """list_files returns correct FileInfo list."""
+        from minitorrent.client import Client, FileInfo
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        client = Client(config)
+        client.add("magnet:?xt=urn:btih:abc")
+
+        files = client.list_files(1)
+
+        assert files is not None
+        assert len(files) == 3
+        assert isinstance(files[0], FileInfo)
+        assert files[0].path == "video/movie.mkv"
+        assert files[0].size == 1024 * 1024 * 700
+        assert files[0].priority == 4
+        assert files[2].path == "readme.txt"
+
+    def test_list_files_nonexistent(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """list_files returns None for nonexistent torrent."""
+        from minitorrent.client import Client
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        client = Client(config)
+
+        assert client.list_files(999) is None
+
+    def test_list_files_no_metadata(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """list_files returns None when metadata not loaded."""
+        from minitorrent.client import Client
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        client = Client(config)
+        client.add("magnet:?xt=urn:btih:abc")
+
+        # Simulate no metadata
+        client._handles[1].torrent_file.return_value = None
+
+        assert client.list_files(1) is None
+
+    def test_set_file_priorities(self, mock_config_dir: Path, mock_libtorrent: MagicMock) -> None:
+        """set_file_priorities calls prioritize_files correctly."""
+        from minitorrent.client import Client
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        client = Client(config)
+        client.add("magnet:?xt=urn:btih:abc")
+
+        result = client.set_file_priorities(1, {0: 7, 2: 0})
+
+        assert result is True
+        client._handles[1].prioritize_files.assert_called_once_with([7, 4, 0])
+
+    def test_set_file_priorities_nonexistent(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """set_file_priorities returns False for nonexistent torrent."""
+        from minitorrent.client import Client
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        client = Client(config)
+
+        assert client.set_file_priorities(999, {0: 7}) is False
+
+    def test_set_file_priorities_partial(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """set_file_priorities only changes specified indices."""
+        from minitorrent.client import Client
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        client = Client(config)
+        client.add("magnet:?xt=urn:btih:abc")
+
+        client.set_file_priorities(1, {1: 0})
+
+        client._handles[1].prioritize_files.assert_called_once_with([4, 0, 4])
+
+
 class TestTorrentStatus:
     """Tests for TorrentStatus dataclass."""
 

@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from minitorrent.client import TorrentStatus
+from minitorrent.client import FileInfo, TorrentStatus
 
 
 class TestDaemonClient:
@@ -42,6 +42,26 @@ class TestDaemonClient:
         assert status.id == 1
         assert status.name == "Test"
         assert status.progress == 50.0
+
+    def test_dict_to_file(self) -> None:
+        """_dict_to_file correctly converts dict to FileInfo."""
+        from minitorrent.daemon import DaemonClient
+
+        client = DaemonClient()
+        data = {
+            "index": 0,
+            "path": "video/movie.mkv",
+            "size": 1024,
+            "priority": 4,
+        }
+
+        fi = client._dict_to_file(data)
+
+        assert isinstance(fi, FileInfo)
+        assert fi.index == 0
+        assert fi.path == "video/movie.mkv"
+        assert fi.size == 1024
+        assert fi.priority == 4
 
 
 class TestDaemonServer:
@@ -102,6 +122,57 @@ class TestDaemonServer:
 
         assert response["ok"] is False
         assert "unknown command" in response["error"]
+
+    def test_handle_command_files(self, mock_config_dir: Path, mock_libtorrent: MagicMock) -> None:
+        """Files command returns file list."""
+        from minitorrent.daemon import DaemonServer
+        from minitorrent.config import Config
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        server = DaemonServer(config)
+        server.client.add("magnet:?xt=urn:btih:abc")
+
+        response = server._handle_command({"cmd": "files", "id": 1})
+
+        assert response["ok"] is True
+        assert len(response["files"]) == 3
+        assert response["files"][0]["path"] == "video/movie.mkv"
+
+    def test_handle_command_files_not_found(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """Files command returns error for nonexistent torrent."""
+        from minitorrent.daemon import DaemonServer
+        from minitorrent.config import Config
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        server = DaemonServer(config)
+
+        response = server._handle_command({"cmd": "files", "id": 999})
+
+        assert response["ok"] is False
+        assert "not found" in response["error"]
+
+    def test_handle_command_set_priorities(
+        self, mock_config_dir: Path, mock_libtorrent: MagicMock
+    ) -> None:
+        """Set priorities command updates file priorities."""
+        from minitorrent.daemon import DaemonServer
+        from minitorrent.config import Config
+
+        config = Config(download_dir=str(mock_config_dir / "downloads"))
+        server = DaemonServer(config)
+        server.client.add("magnet:?xt=urn:btih:abc")
+
+        response = server._handle_command(
+            {
+                "cmd": "set_priorities",
+                "id": 1,
+                "priorities": {"0": 7, "2": 0},
+            }
+        )
+
+        assert response["ok"] is True
 
     def test_handle_command_list(self, mock_config_dir: Path, mock_libtorrent: MagicMock) -> None:
         """List command returns torrents."""

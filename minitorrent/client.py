@@ -21,6 +21,16 @@ STATE_FILE = CONFIG_DIR / "session.state"
 
 
 @dataclass
+class FileInfo:
+    """Info about a single file in a torrent."""
+
+    index: int  # file index in torrent
+    path: str  # relative path
+    size: int  # size in bytes
+    priority: int  # 0=skip, 1=low, 4=normal, 7=high
+
+
+@dataclass
 class TorrentStatus:
     """Human-readable torrent status."""
 
@@ -167,6 +177,47 @@ class Client:
         """Get status of all torrents."""
         statuses = [self.status(tid) for tid in self._handles]
         return [s for s in statuses if s is not None]
+
+    def list_files(self, torrent_id: int) -> list[FileInfo] | None:
+        """List files in a torrent. Returns None if not found or no metadata."""
+        if torrent_id not in self._handles:
+            return None
+
+        handle = self._handles[torrent_id]
+        ti = handle.torrent_file()
+        if ti is None:
+            return None
+
+        file_storage = ti.files()
+        priorities = handle.file_priorities()
+        files: list[FileInfo] = []
+
+        for i in range(file_storage.num_files()):
+            files.append(
+                FileInfo(
+                    index=i,
+                    path=file_storage.file_path(i),
+                    size=file_storage.file_size(i),
+                    priority=priorities[i],
+                )
+            )
+
+        return files
+
+    def set_file_priorities(self, torrent_id: int, priorities: dict[int, int]) -> bool:
+        """Set priorities for specific files. Returns False if not found."""
+        if torrent_id not in self._handles:
+            return False
+
+        handle = self._handles[torrent_id]
+        current = list(handle.file_priorities())
+
+        for idx, prio in priorities.items():
+            if 0 <= idx < len(current):
+                current[idx] = prio
+
+        handle.prioritize_files(current)
+        return True
 
     def update_config(self, config: Config) -> None:
         """Apply new config settings."""

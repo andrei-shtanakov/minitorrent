@@ -5,12 +5,15 @@ Commands:
     mt daemon start       - Start background daemon
     mt daemon stop        - Stop daemon
     mt daemon status      - Check daemon status
-    mt add <magnet|file>  - Add torrent
+    mt add <magnet|file>  - Add torrent (--select for file picker)
     mt list               - Show all torrents
     mt status <id>        - Detailed status
     mt pause <id>         - Pause torrent
     mt resume <id>        - Resume torrent
     mt remove <id>        - Remove torrent
+    mt files <id>         - List files in torrent
+    mt select <id>        - Interactively select files
+    mt tui                - Open TUI dashboard
     mt config             - Show/edit config
     mt watch              - Watch in foreground (no daemon)
 """
@@ -26,7 +29,7 @@ from rich.console import Console
 from rich.live import Live
 from rich.table import Table
 
-from .client import Client, TorrentStatus
+from .client import Client, FileInfo, TorrentStatus
 from .config import CONFIG_FILE, ensure_config, save_config
 from .daemon import DaemonClient, get_daemon_pid, run_daemon
 
@@ -42,6 +45,8 @@ class TorrentClientProtocol(Protocol):
     def resume(self, torrent_id: int) -> bool: ...
     def status(self, torrent_id: int) -> TorrentStatus | None: ...
     def list_all(self) -> list[TorrentStatus]: ...
+    def list_files(self, torrent_id: int) -> list[FileInfo] | None: ...
+    def set_file_priorities(self, torrent_id: int, priorities: dict[int, int]) -> bool: ...
 
 
 def get_client(ctx: click.Context) -> TorrentClientProtocol:
@@ -144,10 +149,14 @@ def daemon_status() -> None:
 # ============ Torrent commands ============
 
 
+PRIORITY_NAMES = {0: "skip", 1: "low", 4: "normal", 7: "high"}
+
+
 @main.command()
 @click.argument("source")
+@click.option("--select", "-s", is_flag=True, help="Interactively select files")
 @click.pass_context
-def add(ctx: click.Context, source: str) -> None:
+def add(ctx: click.Context, source: str, select: bool) -> None:
     """Add torrent from magnet link or .torrent file."""
     client = get_client(ctx)
 
@@ -161,6 +170,11 @@ def add(ctx: click.Context, source: str) -> None:
         if status:
             console.print(f"  Name: {status.name}")
             console.print(f"  State: {status.state}")
+
+        if select:
+            from .tui import run_file_selector
+
+            run_file_selector(client, torrent_id)
     except Exception as e:
         console.print(f"[red]Error: {e}[/red]")
         raise SystemExit(1)
@@ -238,6 +252,65 @@ def remove(ctx: click.Context, torrent_id: int, delete_files: bool) -> None:
         console.print(f"[yellow]{msg} torrent #{torrent_id}[/yellow]")
     else:
         console.print(f"[red]Torrent #{torrent_id} not found[/red]")
+
+
+@main.command()
+@click.argument("torrent_id", type=int)
+@click.pass_context
+def files(ctx: click.Context, torrent_id: int) -> None:
+    """List files in a torrent."""
+    client = get_client(ctx)
+    file_list = client.list_files(torrent_id)
+
+    if file_list is None:
+        console.print(f"[red]Torrent #{torrent_id} not found or metadata not loaded[/red]")
+        raise SystemExit(1)
+
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("#", style="cyan", width=4)
+    table.add_column("File", width=50)
+    table.add_column("Size", justify="right", width=10)
+    table.add_column("Priority", width=10)
+
+    for f in file_list:
+        prio_name = PRIORITY_NAMES.get(f.priority, str(f.priority))
+        style = "dim" if f.priority == 0 else ""
+        table.add_row(
+            str(f.index),
+            f.path,
+            _format_size(f.size),
+            prio_name,
+            style=style,
+        )
+
+    console.print(table)
+
+
+@main.command("select")
+@click.argument("torrent_id", type=int)
+@click.pass_context
+def select_files(ctx: click.Context, torrent_id: int) -> None:
+    """Interactively select files in a torrent."""
+    client = get_client(ctx)
+    status = client.status(torrent_id)
+    if not status:
+        console.print(f"[red]Torrent #{torrent_id} not found[/red]")
+        raise SystemExit(1)
+
+    from .tui import run_file_selector
+
+    run_file_selector(client, torrent_id)
+
+
+@main.command()
+@click.pass_context
+def tui(ctx: click.Context) -> None:
+    """Open interactive TUI dashboard."""
+    client = get_client(ctx)
+
+    from .tui import run_dashboard
+
+    run_dashboard(client)
 
 
 @main.command()

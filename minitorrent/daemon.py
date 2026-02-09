@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any
 
-from .client import Client, TorrentStatus
+from .client import Client, FileInfo, TorrentStatus
 from .config import Config, CONFIG_DIR, load_config
 
 SOCKET_PATH = CONFIG_DIR / "daemon.sock"
@@ -152,6 +152,20 @@ class DaemonServer:
             statuses = self.client.list_all()
             return {"ok": True, "torrents": [self._status_to_dict(s) for s in statuses]}
 
+        elif cmd == "files":
+            files = self.client.list_files(request["id"])
+            if files is not None:
+                return {
+                    "ok": True,
+                    "files": [self._file_to_dict(f) for f in files],
+                }
+            return {"ok": False, "error": "not found or no metadata"}
+
+        elif cmd == "set_priorities":
+            priorities = {int(k): v for k, v in request["priorities"].items()}
+            ok = self.client.set_file_priorities(request["id"], priorities)
+            return {"ok": ok}
+
         elif cmd == "ping":
             return {"ok": True, "pong": True}
 
@@ -161,6 +175,15 @@ class DaemonServer:
 
         else:
             return {"ok": False, "error": f"unknown command: {cmd}"}
+
+    def _file_to_dict(self, f: FileInfo) -> dict[str, Any]:
+        """Convert FileInfo to dict for JSON serialization."""
+        return {
+            "index": f.index,
+            "path": f.path,
+            "size": f.size,
+            "priority": f.priority,
+        }
 
     def _status_to_dict(self, status: TorrentStatus) -> dict[str, Any]:
         """Convert TorrentStatus to dict for JSON serialization."""
@@ -241,6 +264,24 @@ class DaemonClient:
             return [self._dict_to_status(t) for t in response.get("torrents", [])]
         return []
 
+    def list_files(self, torrent_id: int) -> list[FileInfo] | None:
+        """List files in a torrent via daemon."""
+        response = self._send({"cmd": "files", "id": torrent_id})
+        if response.get("ok") and "files" in response:
+            return [self._dict_to_file(f) for f in response["files"]]
+        return None
+
+    def set_file_priorities(self, torrent_id: int, priorities: dict[int, int]) -> bool:
+        """Set file priorities via daemon."""
+        response = self._send(
+            {
+                "cmd": "set_priorities",
+                "id": torrent_id,
+                "priorities": {str(k): v for k, v in priorities.items()},
+            }
+        )
+        return response.get("ok", False)
+
     def shutdown(self) -> bool:
         """Shutdown the daemon."""
         try:
@@ -279,6 +320,15 @@ class DaemonClient:
             return json.loads(data.decode().strip())
         finally:
             sock.close()
+
+    def _dict_to_file(self, d: dict[str, Any]) -> FileInfo:
+        """Convert dict to FileInfo."""
+        return FileInfo(
+            index=d["index"],
+            path=d["path"],
+            size=d["size"],
+            priority=d["priority"],
+        )
 
     def _dict_to_status(self, d: dict[str, Any]) -> TorrentStatus:
         """Convert dict to TorrentStatus."""

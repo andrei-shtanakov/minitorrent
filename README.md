@@ -37,6 +37,7 @@ mt daemon stop
 # Add torrent
 mt add "magnet:?xt=urn:btih:..."
 mt add /path/to/file.torrent
+mt add --select "magnet:?xt=..."  # Interactively select files after adding
 
 # List torrents
 mt list
@@ -50,7 +51,14 @@ mt resume 1
 mt remove 1
 mt remove 1 --delete-files
 
-# Real-time monitoring
+# File management
+mt files 1              # List files in torrent
+mt select 1             # Interactively select/deselect files
+
+# Interactive TUI dashboard
+mt tui
+
+# Real-time monitoring (non-interactive)
 mt watch
 
 # Configuration
@@ -123,14 +131,15 @@ minitorrent/
 └── minitorrent/
     ├── __init__.py
     ├── config.py       # 4 settings, clear format
-    ├── client.py       # libtorrent wrapper
+    ├── client.py       # libtorrent wrapper (torrents + file operations)
     ├── daemon.py       # Background daemon with Unix socket IPC
-    └── cli.py          # Commands: add, list, pause, remove, daemon...
+    ├── cli.py          # Commands: add, list, pause, remove, files, select, tui, daemon...
+    └── tui.py          # Textual TUI: dashboard + file selector
 ```
 
 ## TODO (add as needed)
 
-- [ ] File selection for download
+- [x] File selection for download
 - [ ] RSS feeds
 - [ ] Web UI
 - [ ] Completion notifications
